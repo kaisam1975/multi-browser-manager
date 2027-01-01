@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>瀏覽器多開管理器</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --text: #1d2129; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #2563eb; --accent-text: #fff; --ok: #16a34a; --danger: #dc2626; --chip: #eef2ff;
+    --screen: #1f2329; --tile: 340px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --panel: #181b21; --text: #e6e8eb; --muted: #9aa3ae; --line: #2a2f37;
+      --accent: #3b82f6; --chip: #1e2533; --screen: #0b0d10;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; }
+  .stat { color: var(--muted); font-size: 13px; }
+  main { padding: 16px 20px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button.sm { padding: 3px 8px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  input, textarea, select { font: inherit; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  label.size { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+  label.size input { width: 110px; padding: 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .screen { position: relative; aspect-ratio: 16 / 10; background: var(--screen); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .screen.zoomable { cursor: zoom-in; }
+  .screen img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+  .screen .hint { position: absolute; inset: auto 8px 8px auto; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 6px; opacity: 0; transition: opacity .15s; }
+  .screen.zoomable:hover .hint { opacity: 1; }
+  .screen.zoomable:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ph { color: #9aa3ae; text-align: center; font-size: 13px; display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 10px; }
+  .card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .card-head { display: flex; align-items: center; gap: 6px; }
+  .card-head h2 { font-size: 14px; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { background: var(--chip); border-radius: 6px; padding: 0 7px; font-size: 11px; color: var(--muted); }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .open-row { display: flex; gap: 6px; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 0; grid-column: 1 / -1; }
+  .note { color: var(--muted); font-size: 12px; }
+
+  /* 放大檢視 */
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.82); z-index: 10; display: none; flex-direction: column; }
+  #zoom.open { display: flex; }
+  .zbar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .zbar .name { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zbar select { width: 200px; }
+  .zbar #zaddr { flex: 1; min-width: 160px; }
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; min-height: 0; position: relative; }
+  #live { max-width: 100%; max-height: 100%; display: block; cursor: default; user-select: none; box-shadow: 0 8px 40px rgba(0,0,0,.5); background: #fff; }
+  #kbd { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; padding: 0; border: 0; resize: none; }
+  .zfoot { color: #cbd5e1; font-size: 12px; text-align: center; padding: 0 0 8px; }
+
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); width: min(460px, 92vw); padding: 20px; }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h3 { margin: 0 0 12px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; }
+  .check input { width: auto; margin-top: 4px; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 8px 16px; border-radius: 8px; display: none; z-index: 20; }
+  @media (max-width: 600px) { main { padding: 12px 16px; } header { padding: 10px 16px; } label.size { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧭 瀏覽器多開管理器</h1>
+  <span class="stat" id="stat"></span>
+  <label class="size">格子大小 <input type="range" id="size" min="220" max="720" step="20" value="340"></label>
+  <input id="search" placeholder="搜尋名稱 / 備註" style="width:160px">
+  <button onclick="bulk('start')">全部啟動</button>
+  <button onclick="bulk('stop')">全部關閉</button>
+  <button class="primary" onclick="openDialog()">＋ 新增瀏覽器</button>
+</header>
+<main><div class="grid" id="grid"></div></main>
+
+<!-- 放大檢視 -->
+<div id="zoom">
+  <div class="zbar">
+    <span class="name" id="zname"></span>
+    <select id="ztabs" title="切換分頁"></select>
+    <button class="sm" title="上一頁" onclick="nav('back')">←</button>
+    <button class="sm" title="下一頁" onclick="nav('forward')">→</button>
+    <button class="sm" title="重新整理" onclick="nav('reload')">↻</button>
+    <input id="zaddr" placeholder="輸入網址後按 Enter">
+    <button class="sm" onclick="newTab()">＋ 分頁</button>
+    <button class="sm danger" onclick="closeTab()">關閉此分頁</button>
+    <button class="sm primary" onclick="closeZoom()">✕ 縮小</button>
+  </div>
+  <div class="stage" id="stage">
+    <img id="live" draggable="false" alt="">
+    <textarea id="kbd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  </div>
+  <div class="zfoot">點一下畫面即可直接操作（滑鼠、滾輪、鍵盤、中文輸入、貼上）。畫面外按 Esc 可縮小。</div>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h3 id="dlg-title">新增瀏覽器實例</h3>
+    <input type="hidden" name="id">
+    <div class="field" id="browser-row"><label>瀏覽器</label><select name="browser" id="browser-select"></select></div>
+    <div class="field"><label>名稱</label><input name="name" placeholder="例如：帳號 A"></div>
+    <div class="field"><label>起始網址</label><input name="start_url" placeholder="https://example.com"></div>
+    <div class="field"><label>Proxy（選填）</label><input name="proxy" placeholder="http://127.0.0.1:8080 或 socks5://host:port"></div>
+    <div class="field"><label>視窗大小（選填，嵌入模式預設 1280,800）</label><input name="window_size" placeholder="1280,800"></div>
+    <div class="field"><label>額外啟動參數（選填）</label><input name="extra_args" placeholder="--lang=zh-TW --mute-audio"></div>
+    <div class="field"><label>備註</label><textarea name="note" rows="2"></textarea></div>
+    <div class="field check"><input type="checkbox" name="headless" id="hl" checked>
+      <label for="hl" style="margin:0">嵌入模式：不開實體視窗，畫面只顯示在管理介面的格子裡（建議）<br><span class="note">修改後需重啟該實例才生效；Firefox 開啟後就看不到畫面</span></label></div>
+    <div class="field check" id="launch-row"><input type="checkbox" name="launch" id="ln" checked><label for="ln" style="margin:0">建立後立即啟動</label></div>
+    <div class="dlg-actions">
+      <button type="button" onclick="dlg.close()">取消</button>
+      <button class="primary" type="submit">儲存</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const dlg = $('#dlg'), form = $('#form');
+let instances = [];
+const busy = new Set();
+const thumbs = {};      // 實例 id → 最新縮圖 blob URL
+const selected = {};    // 實例 id → 目前選取的分頁 id
+let zoom = null;        // { id, tab }
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+const byId = id => instances.find(i => i.id === id);
+function curTab(i) {
+  if (!i?.tabs?.length) return null;
+  return i.tabs.find(t => t.id === selected[i.id]) || i.tabs[0];
+}
+const embeddable = i => i.running && i.kind === 'chromium';
+
+async function refresh() {
+  try { instances = await api('/api/instances'); render(); updateZoomBar(); }
+  catch { toast('無法連線到管理伺服器'); }
+}
+
+function render() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = instances.filter(i => !q || (i.name + ' ' + i.note).toLowerCase().includes(q));
+  $('#stat').textContent = `執行中 ${instances.filter(i => i.running).length} / 共 ${instances.length}`;
+  const grid = $('#grid');
+  const drafts = {}; grid.querySelectorAll('input[data-open]').forEach(el => drafts[el.dataset.open] = el.value);
+  const focused = document.activeElement?.dataset?.open;
+  if (!list.length) { grid.innerHTML = `<div class="empty">${instances.length ? '沒有符合的實例' : '還沒有任何瀏覽器實例，按右上角「新增瀏覽器」開始'}</div>`; return; }
+
+  grid.innerHTML = list.map(i => {
+    const b = busy.has(i.id) ? 'disabled' : '';
+    const tab = curTab(i);
+    let screen;
+    if (embeddable(i)) {
+      screen = `<div class="screen zoomable" onclick="openZoom('${i.id}')">
+        ${thumbs[i.id] ? `<img data-thumb="${i.id}" src="${thumbs[i.id]}" alt="">` : `<img data-thumb="${i.id}" alt="" style="opacity:0">`}
+        <span class="hint">🔍 點擊放大操作</span></div>`;
+    } else if (i.running) {
+      screen = `<div class="screen"><div class="ph">🦊 ${esc(i.browser_label)} 不支援嵌入畫面<br>請在它自己的視窗操作</div></div>`;
+    } else {
+      screen = `<div class="screen"><div class="ph">已關閉<button class="primary sm" ${b} onclick="act('${i.id}','start')">▶ 啟動</button></div></div>`;
+    }
+    return `
+    <div class="card">
+      ${screen}
+      <div class="card-body">
+        <div class="card-head">
+          <span class="dot ${i.running ? 'on' : ''}"></span>
+          <h2 title="${esc(i.name)}">${esc(i.name)}</h2>
+          <button class="sm" onclick="edit('${i.id}')">編輯</button>
+          <button class="sm danger" onclick="removeInst('${i.id}')">刪除</button>
+        </div>
+        ${tab ? `<div class="sub" title="${esc(tab.url)}">${esc(tab.title)}</div>` : ''}
+        <div class="meta">
+          <span class="chip">${esc(i.browser_label)}</span>
+          ${i.headless ? '<span class="chip">嵌入</span>' : '<span class="chip">實體視窗</span>'}
+          ${i.proxy ? `<span class="chip">proxy ${esc(i.proxy)}</span>` : ''}
+          ${i.running && i.kind === 'chromium' ? `<span class="chip">${i.tabs.length} 個分頁</span>` : ''}
+        </div>
+        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
+        ${i.running ? `<div class="actions">
+            <button class="sm" ${b} onclick="act('${i.id}','stop')">■ 關閉</button>
+            <button class="sm" ${b} onclick="act('${i.id}','restart')">↻ 重啟</button></div>` : ''}
+        ${i.running && i.kind !== 'chromium' ? `<div class="open-row">
+            <input data-open="${i.id}" placeholder="輸入網址開新分頁" onkeydown="if(event.key==='Enter')openUrl('${i.id}')">
+            <button class="sm" onclick="openUrl('${i.id}')">開啟</button></div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  grid.querySelectorAll('input[data-open]').forEach(el => {
+    if (drafts[el.dataset.open]) el.value = drafts[el.dataset.open];
+    if (focused === el.dataset.open) el.focus();
+  });
+}
+
+// ---------- 縮圖輪詢
+function thumbWidth() {
+  const el = document.querySelector('.screen');
+  return Math.min(900, Math.round((el?.clientWidth || 340) * (window.devicePixelRatio || 1)));
+}
+async function updateThumbs() {
+  const w = thumbWidth();
+  const list = instances.filter(i => embeddable(i) && i.id !== zoom?.id);
+  await Promise.all(list.map(async i => {
+    try {
+      const tab = curTab(i);
+      const r = await fetch(`/api/instances/${i.id}/shot.jpg?w=${w}&tab=${tab?.id || ''}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const url = URL.createObjectURL(await r.blob());
+      const old = thumbs[i.id]; thumbs[i.id] = url;
+      const el = document.querySelector(`img[data-thumb="${i.id}"]`);
+      if (el) { el.src = url; el.style.opacity = ''; }
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+    } catch {}
+  }));
+  setTimeout(updateThumbs, 1500);
+}
+
+// ---------- 放大檢視
+const zEl = $('#zoom'), live = $('#live'), kbd = $('#kbd');
+
+function streamUrl() { return `/api/instances/${zoom.id}/stream?tab=${zoom.tab || ''}&t=${Date.now()}`; }
+
+function openZoom(id) {
+  const i = byId(id); if (!i) return;
+  zoom = { id, tab: curTab(i)?.id };
+  zEl.classList.add('open');
+  live.src = streamUrl();
+  updateZoomBar();
+  kbd.focus();
+}
+function closeZoom() {
+  live.removeAttribute('src');   // 中斷串流連線
+  zEl.classList.remove('open');
+  zoom = null;
+}
+function switchTab(tabId) {
+  if (!zoom) return;
+  zoom.tab = tabId; selected[zoom.id] = tabId;
+  live.src = streamUrl();
+  updateZoomBar();
+}
+function updateZoomBar() {
+  if (!zoom) return;
+  const i = byId(zoom.id);
+  if (!i || !i.running) { closeZoom(); return; }
+  if (!i.tabs.some(t => t.id === zoom.tab) && i.tabs.length) { switchTab(i.tabs[0].id); return; }
+  $('#zname').textContent = i.name;
+  const sel = $('#ztabs');
+  const html = i.tabs.map(t => `<option value="${t.id}" ${t.id === zoom.tab ? 'selected' : ''}>${esc(t.title || t.url)}</option>`).join('');
+  if (sel.innerHTML !== html && document.activeElement !== sel) sel.innerHTML = html;
+  const tab = i.tabs.find(t => t.id === zoom.tab);
+  if (tab && document.activeElement !== $('#zaddr')) $('#zaddr').value = tab.url;
+}
+$('#ztabs').addEventListener('change', e => switchTab(e.target.value));
+
+async function nav(action, url) {
+  if (!zoom) return;
+  try { await api(`/api/instances/${zoom.id}/nav`, 'POST', { tab: zoom.tab, action, url }); } catch (e) { toast(e.message); }
+  kbd.focus();
+}
+$('#zaddr').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.value.trim()) { nav('goto', e.target.value.trim()); } });
+
+async function newTab() {
+  if (!zoom) return;
+  try {
+    const r = await api(`/api/instances/${zoom.id}/open`, 'POST', { url: 'about:blank' });
+    await refresh();
+    if (r.opened) switchTab(r.opened);
+    $('#zaddr').value = ''; $('#zaddr').focus();
+  } catch (e) { toast(e.message); }
+}
+async function closeTab() {
+  if (!zoom) return;
+  const i = byId(zoom.id);
+  if (i.tabs.length <= 1) { toast('這是最後一個分頁；要關閉整個瀏覽器請用卡片上的「關閉」'); return; }
+  try { await api(`/api/instances/${zoom.id}/close-tab`, 'POST', { tab_id: zoom.tab }); } catch (e) { toast(e.message); }
+  await refresh();
+}
+
+// 輸入事件：依序送出；滑鼠移動在塞車時丟棄
+let chain = Promise.resolve(), inflight = 0;
+function send(events, droppable = false) {
+  if (!zoom) return;
+  if (droppable && inflight > 1) return;
+  const id = zoom.id, tab = zoom.tab;
+  inflight++;
+  chain = chain.then(() => fetch(`/api/instances/${id}/input`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tab, events }),
+  })).catch(() => {}).finally(() => inflight--);
+}
+const mods = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+const BTN = ['left', 'middle', 'right'];
+function pos(e) { const r = live.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; }
+
+live.addEventListener('mousedown', e => {
+  e.preventDefault(); kbd.focus();
+  send([{ kind: 'mouse', type: 'mousePressed', ...pos(e), button: BTN[e.button] || 'left', buttons: e.buttons, clickCount: e.detail || 1, modifiers: mods(e) }]);
+});
+live.addEventListener('mouseup', e => {
+  send([{ kind: 'mouse', type: 'mouseReleased', ...pos(e), button: BTN[e.button] || 'left', buttons: e.buttons, clickCount: e.detail || 1, modifiers: mods(e) }]);
+});
+let lastMove = 0;
+live.addEventListener('mousemove', e => {
+  const now = performance.now(); if (now - lastMove < 50) return; lastMove = now;
+  send([{ kind: 'mouse', type: 'mouseMoved', ...pos(e), button: e.buttons & 1 ? 'left' : 'none', buttons: e.buttons, modifiers: mods(e) }], true);
+});
+live.addEventListener('wheel', e => {
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : 1;
+  send([{ kind: 'mouse', type: 'mouseWheel', ...pos(e), deltaX: e.deltaX * k, deltaY: e.deltaY * k, modifiers: mods(e) }]);
+}, { passive: false });
+live.addEventListener('contextmenu', e => e.preventDefault());
+
+const SPECIAL = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
+const CMDS = { a: 'selectAll', c: 'copy', x: 'cut', z: 'undo' };
+kbd.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;          // 輸入法組字中
+  const m = mods(e);
+  if (SPECIAL[e.key]) {
+    e.preventDefault();
+    const base = { kind: 'key', key: e.key, code: e.code, windowsVirtualKeyCode: SPECIAL[e.key], modifiers: m };
+    const down = e.key === 'Enter' ? { ...base, type: 'keyDown', text: '\r' } : { ...base, type: 'rawKeyDown' };
+    send([down, { ...base, type: 'keyUp' }]);
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && CMDS[k]) {
+    e.preventDefault();
+    const base = { kind: 'key', key: k, code: e.code, windowsVirtualKeyCode: k.toUpperCase().charCodeAt(0), modifiers: m };
+    send([{ ...base, type: 'rawKeyDown', commands: [CMDS[k]] }, { ...base, type: 'keyUp' }]);
+  }
+  // 其餘可列印字元交給 input / compositionend / paste 處理
+});
+kbd.addEventListener('input', e => {
+  if (e.isComposing) return;
+  if (e.inputType === 'insertText' && e.data) send([{ kind: 'text', text: e.data }]);
+  kbd.value = '';
+});
+kbd.addEventListener('compositionend', e => { if (e.data) send([{ kind: 'text', text: e.data }]); kbd.value = ''; });
+kbd.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text'); if (t) send([{ kind: 'text', text: t }]); });
+document.addEventListener('keydown', e => { if (zoom && e.key === 'Escape' && document.activeElement !== kbd) closeZoom(); });
+
+// ---------- 一般操作
+async function act(id, action, body) {
+  busy.add(id); render();
+  try { await api(`/api/instances/${id}/${action}`, 'POST', body || {}); }
+  catch (e) { toast(e.message); }
+  busy.delete(id); await refresh();
+}
+async function openUrl(id) {
+  const el = document.querySelector(`input[data-open="${id}"]`);
+  if (!el.value.trim()) return;
+  await act(id, 'open', { url: el.value.trim() });
+  el.value = '';
+}
+async function bulk(action) {
+  try { await api(`/api/bulk/${action}`, 'POST'); } catch (e) { toast(e.message); }
+  refresh();
+}
+async function removeInst(id) {
+  const inst = byId(id);
+  if (!confirm(`確定刪除「${inst.name}」？`)) return;
+  const purge = confirm('是否一併刪除此實例的瀏覽資料（Cookie、登入狀態等）？\n按「取消」則保留資料夾。');
+  try { await api(`/api/instances/${id}?purge=${purge ? 1 : 0}`, 'DELETE'); } catch (e) { toast(e.message); }
+  refresh();
+}
+
+function openDialog(inst) {
+  form.reset();
+  $('#dlg-title').textContent = inst ? '編輯瀏覽器實例' : '新增瀏覽器實例';
+  $('#launch-row').style.display = inst ? 'none' : '';
+  $('#browser-row').style.display = inst ? 'none' : '';
+  if (inst) {
+    for (const k of ['name', 'start_url', 'proxy', 'window_size', 'extra_args', 'note']) form.elements[k].value = inst[k] || '';
+    form.elements.headless.checked = !!inst.headless;
+  }
+  form.elements.id.value = inst?.id || '';
+  dlg.showModal();
+}
+function edit(id) { openDialog(byId(id)); }
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = form.elements;
+  const data = { name: f.name.value, start_url: f.start_url.value, proxy: f.proxy.value, window_size: f.window_size.value,
+                 extra_args: f.extra_args.value, note: f.note.value, headless: f.headless.checked };
+  try {
+    if (f.id.value) await api(`/api/instances/${f.id.value}/update`, 'POST', data);
+    else await api('/api/instances', 'POST', { ...data, browser: f.browser.value, launch: f.launch.checked });
+    dlg.close();
+  } catch (err) { toast(err.message); }
+  refresh();
+});
+
+// 格子大小
+const size = $('#size');
+size.value = store.get('tile') || 340;
+document.documentElement.style.setProperty('--tile', size.value + 'px');
+size.addEventListener('input', () => { document.documentElement.style.setProperty('--tile', size.value + 'px'); store.set('tile', size.value); });
+
+$('#search').addEventListener('input', render);
+api('/api/browsers').then(list => {
+  $('#browser-select').innerHTML = list.map(b =>
+    `<option value="${b.key}" ${b.path ? '' : 'disabled'}>${esc(b.label)}${b.path ? '' : '（未安裝）'}</option>`).join('');
+  const first = list.find(b => b.path); if (first) $('#browser-select').value = first.key;
+});
+refresh().then(updateThumbs);
+setInterval(() => { if (!dlg.open) refresh(); }, 2000);
+</script>
+</body>
+</html>

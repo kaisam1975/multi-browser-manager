@@ -1,0 +1,12 @@
+# 執行期資料：含瀏覽器 Cookie、登入狀態，絕對不要提交
+data/
+
+# 本機環境變數
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# 系統檔
+.DS_Store
