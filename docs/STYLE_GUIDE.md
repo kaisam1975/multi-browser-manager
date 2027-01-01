@@ -1,4 +1,4 @@
-# 程式碼規範 — 瀏覽器多開管理器（bot_monitor）
+# 程式碼規範 — 瀏覽器多開管理器（multi-browser-manager）
 
 > 文件版本：1.0　｜　最後更新：2027-01-01
 
@@ -80,7 +80,7 @@ python3 -m py_compile server.py cdp.py   # 最低限度的語法檢查（不需�
 ## 4. 專案結構慣例
 
 ```
-bot_monitor/
+multi-browser-manager/
 ├── server.py        # HTTP 伺服器、路由、實例生命週期、瀏覽器偵測與啟動參數
 ├── cdp.py           # WebSocket client 與 CDP 功能（截圖、串流、輸入、導覽），不依賴 server.py
 ├── static/

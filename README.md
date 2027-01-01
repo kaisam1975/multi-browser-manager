@@ -1,4 +1,4 @@
-# 瀏覽器多開管理器（bot_monitor）
+# 瀏覽器多開管理器（multi-browser-manager）
 
 在同一個網頁介面裡，開啟並管理多個彼此獨立的瀏覽器：所有實例排成格子牆，各自顯示即時縮圖，點一下放大就能直接操作。
 
@@ -20,7 +20,7 @@
 ## 專案結構
 
 ```
-bot_monitor/
+multi-browser-manager/
 ├── server.py            # HTTP 伺服器、API 路由、實例生命週期
 ├── cdp.py               # WebSocket client + CDP（截圖、串流、輸入、導覽）
 ├── static/
@@ -49,7 +49,8 @@ bot_monitor/
 不需要安裝任何套件，取得原始碼即可：
 
 ```bash
-cd bot_monitor
+git clone git@github.com:kaisam1975/multi-browser-manager.git
+cd multi-browser-manager
 ```
 
 ### 執行

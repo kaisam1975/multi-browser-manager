@@ -1,4 +1,4 @@
-# API 規格書 — 瀏覽器多開管理器（bot_monitor）
+# API 規格書 — 瀏覽器多開管理器（multi-browser-manager）
 
 > 文件版本：1.1　｜　最後更新：2027-01-01
 > 本文件描述 `server.py` 目前實作的對內 HTTP API，前端 `static/index.html` 只透過這些端點運作。需求編號對應 `docs/SRS.md`。
