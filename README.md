@@ -90,7 +90,7 @@ python3 server.py
 - Firefox 不支援縮圖、放大檢視與分頁清單（Firefox 已移除 CDP）。
 - 嵌入模式沒有聲音，也無法使用檔案上傳對話框；遠端頁面複製的內容不會進入本機剪貼簿。
 - 網頁的 alert、confirm 對話框會自動按「確定」。
-- **系統沒有登入認證**，請勿把 `HOST` 設成 `0.0.0.0` 對外開放。
+- **系統沒有登入認證**，請勿把 `HOST` 設成 `0.0.0.0` 對外開放。伺服器會檢查 `Host`／`Origin` 白名單（只接受 `127.0.0.1`／`localhost`）擋 DNS rebinding 與跨站 CSRF；`extra_args` 不得使用會覆寫隔離設定或關閉安全機制的旗標（如 `--disable-web-security`、`--user-data-dir`）；`start_url` 只接受 http/https/about/chrome。`data/` 權限會自動收緊為 700。
 
 完整清單請見 [SRS 第 6 節](docs/SRS.md#6-限制與假設)。
 

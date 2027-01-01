@@ -1,6 +1,6 @@
 # API 規格書 — 瀏覽器多開管理器（multi-browser-manager）
 
-> 文件版本：1.1　｜　最後更新：2027-01-01
+> 文件版本：1.2　｜　最後更新：2027-01-01
 > 本文件描述 `server.py` 目前實作的對內 HTTP API，前端 `static/index.html` 只透過這些端點運作。需求編號對應 `docs/SRS.md`。
 
 ## 1. 基本資訊
@@ -9,7 +9,7 @@
 |------|------|
 | Base URL | `http://127.0.0.1:18790`（可用環境變數 `HOST`、`PORT` 調整） |
 | 風格 | RESTful 風格的 JSON API，另有圖片（JPEG）與串流（MJPEG）端點 |
-| 認證 | **無**。僅供本機使用，請勿對外開放（見 SRS 第 4 節） |
+| 認證 | **無**。僅供本機使用，請勿對外開放（見 SRS 第 4 節）。所有端點檢查 `Host`／`Origin` 白名單（`127.0.0.1`／`localhost`／`::1`，或 `HOST` 本身）與 `Sec-Fetch-Site: cross-site`，不符回 403，擋 DNS rebinding 與跨站 CSRF；不帶 `Origin` 的本機工具（curl 等）可通過 |
 | Request 格式 | `Content-Type: application/json`（UTF-8）；body 可省略 |
 | 回應格式 | JSON（`ensure_ascii=False`，中文不跳脫），圖片與串流端點例外 |
 | 版本策略 | 目前沒有版本前綴；破壞性變更時建議改用 `/api/v2/...` |
@@ -25,6 +25,7 @@
 | HTTP 狀態碼 | 說明 |
 |------------|------|
 | 400 | 請求有誤：body 不是合法 JSON 或不是物件、缺少必要欄位（`缺少必要欄位：tab_id`）、不支援的瀏覽器、動作或導覽動作、`events` 不是陣列、對 Firefox 做只有 Chromium 支援的操作 |
+| 403 | `Host`／`Origin` 不在白名單，或跨站請求（`Sec-Fetch-Site: cross-site`） |
 | 404 | 路徑不存在（`not found`）或實例不存在（`實例不存在`） |
 | 500 | 執行時錯誤，例如找不到瀏覽器執行檔、CDP 呼叫失敗、實例沒有分頁 |
 | 503 | 縮圖或串流暫時無法取得，例如實例未啟動、沒有分頁、截圖逾時 |
@@ -89,7 +90,7 @@
 | `proxy` | string | `""` | 例：`http://127.0.0.1:8080`、`socks5://host:1080` |
 | `window_size` | string | `""` | `"寬,高"`；嵌入模式空白時用 `1280,800` |
 | `headless` | boolean | `false` | 嵌入模式（API 預設 false，介面預設勾選） |
-| `extra_args` | string | `""` | 額外啟動參數，以空白分隔（不支援含空白的參數值） |
+| `extra_args` | string | `""` | 額外啟動參數，以空白分隔（不支援含空白的參數值）。禁用會覆寫隔離設定或關閉安全機制的旗標：`--user-data-dir`、`--remote-debugging-port`、`--remote-debugging-address`、`--remote-allow-origins`、`--proxy-server`、`--disable-web-security`、`--load-extension`、`--disable-extensions-except`、`--no-sandbox`、`--disable-setuid-sandbox`、`--allow-file-access-from-files`、`--allow-insecure-localhost`、`--ignore-certificate-errors`、`-profile`、`-P`、`--marionette`、`-remote-debugging-port`，違規回 400。`start_url` 與導覽網址只接受 http/https/about/chrome 等協定，`file:` 等回 400。Request body 上限 1 MB |
 | `note` | string | `""` | 備註 |
 | `launch` | boolean | `false` | 建立後立即啟動 |
 

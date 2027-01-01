@@ -10,3 +10,7 @@ __pycache__/
 
 # 系統檔
 .DS_Store
+
+# 執行紀錄與備份
+*.log
+*.bak-*

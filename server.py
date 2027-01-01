@@ -40,6 +40,45 @@ DEBUG_PORT_BASE = 9300
 LOCK = threading.RLock()
 PROCS: dict[str, subprocess.Popen] = {}  # 本次管理器啟動的瀏覽器行程
 
+# 本系統沒有認證，靠「只綁本機 + Host/Origin 白名單」擋外部網站（DNS rebinding / CSRF）。
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+MAX_BODY_BYTES = 1_000_000
+# extra_args 不得覆寫管理器自己設定的隔離/除錯參數，也不得關閉瀏覽器安全機制。
+BLOCKED_EXTRA_ARGS = {
+    "--user-data-dir", "--remote-debugging-port", "--remote-debugging-address",
+    "--remote-allow-origins", "--proxy-server", "--disable-web-security",
+    "--load-extension", "--disable-extensions-except", "--no-sandbox",
+    "--disable-setuid-sandbox", "--allow-file-access-from-files",
+    "--allow-insecure-localhost", "--ignore-certificate-errors",
+    "-profile", "-p", "--marionette", "-remote-debugging-port",
+}
+ALLOWED_URL_SCHEMES = {"http", "https", "about", "chrome", "edge", "brave", "vivaldi"}
+
+
+def validate_extra_args(extra_args: str) -> None:
+    for arg in (extra_args or "").split():
+        flag = arg.split("=", 1)[0].lower()
+        if flag in BLOCKED_EXTRA_ARGS:
+            raise BadRequest(f"extra_args 不允許使用 {flag}（會覆寫隔離設定或關閉安全機制）")
+
+
+def validate_url(url: str, field: str = "url") -> None:
+    if not url:
+        return
+    scheme = urllib.parse.urlparse(url.strip()).scheme.lower()
+    if scheme and scheme not in ALLOWED_URL_SCHEMES:
+        raise BadRequest(f"{field} 不允許 {scheme}: 協定（只接受 http/https/about/chrome）")
+
+
+def secure_data_dirs() -> None:
+    """data/ 含登入狀態，權限收緊為只有擁有者可讀寫（Windows 上 chmod 效果有限）。"""
+    for d in (DATA_DIR, PROFILES_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+
 
 # ---------------------------------------------------------------- 瀏覽器偵測
 # kind: chromium → 支援 DevTools HTTP 端點（分頁列表/開啟/切換/關閉）
@@ -133,9 +172,13 @@ def load_db() -> dict:
 
 
 def save_db(db: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    secure_data_dirs()
     tmp = DB_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(db, ensure_ascii=False, indent=2), "utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     tmp.replace(DB_FILE)
 
 
@@ -377,10 +420,17 @@ def normal_user_agent(inst: dict) -> str | None:
 
 
 def start_instance(inst: dict) -> None:
+    validate_extra_args(inst.get("extra_args", ""))
+    validate_url(inst.get("start_url", ""), "start_url")
     if is_running(inst):
         return
+    secure_data_dirs()
     profile = PROFILES_DIR / inst["id"]
     profile.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(profile, 0o700)
+    except OSError:
+        pass
     if kind_of(inst) == "firefox":
         start_firefox(inst, profile)
         return
@@ -437,6 +487,7 @@ def stop_firefox(inst: dict) -> None:
 
 
 def open_url(inst: dict, url: str) -> str | None:
+    validate_url(url)
     url = cdp.normalize_url(url)
     if kind_of(inst) == "firefox":
         # 不加 -no-remote：Firefox 會把網址交給正在使用這個 profile 的視窗
@@ -447,6 +498,17 @@ def open_url(inst: dict, url: str) -> str | None:
     return t.get("id") if isinstance(t, dict) else None
 
 
+def pid_belongs_to_instance(pid: int, inst: dict) -> bool:
+    """確認該 pid 真的是這個實例的瀏覽器（命令列含 profile 路徑），避免誤殺占用 port 的別的程式。"""
+    if IS_WINDOWS:
+        return True  # Windows 無 /proc，維持原行為
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
+    except OSError:
+        return False
+    return str(PROFILES_DIR / inst["id"]) in cmdline
+
+
 def stop_instance(inst: dict) -> None:
     if kind_of(inst) == "firefox":
         return stop_firefox(inst)
@@ -455,6 +517,8 @@ def stop_instance(inst: dict) -> None:
     pid = p.pid if p and p.poll() is None else pid_on_port(inst["debug_port"])
     if not pid:
         return
+    if not (p and p.poll() is None) and not pid_belongs_to_instance(pid, inst):
+        return  # port 被別的程式占用，不是這個實例，不要誤殺
     if not terminate_pid(pid):
         return
     for _ in range(50):
@@ -496,8 +560,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _guard(self) -> bool:
+        """Host/Origin 白名單：擋 DNS rebinding 與跨站 CSRF。本機工具（curl 等）不帶 Origin 可通過。"""
+        host = (self.headers.get("Host") or "").strip().lower()
+        hostname = host[1:].split("]", 1)[0] if host.startswith("[") else host.rsplit(":", 1)[0]
+        if hostname not in LOOPBACK_HOSTS and hostname != HOST.lower():
+            self._json({"error": "forbidden host"}, 403)
+            return False
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin:
+            o = urllib.parse.urlparse(origin)
+            if o.hostname not in LOOPBACK_HOSTS and o.hostname != HOST.lower():
+                self._json({"error": "forbidden origin"}, 403)
+                return False
+        if (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+            self._json({"error": "forbidden cross-site request"}, 403)
+            return False
+        return True
+
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY_BYTES:
+            raise BadRequest("Request body 太大")
         if not n:
             return {}
         try:
@@ -513,6 +597,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # GET
     def do_GET(self):
+        if not self._guard():
+            return
         parts = self._parts()
         if not parts or parts == ["index.html"]:
             body = (STATIC_DIR / "index.html").read_bytes()
@@ -558,6 +644,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # POST
     def do_POST(self):
+        if not self._guard():
+            return
         parts = self._parts()
         try:
             data = self._body()
@@ -575,6 +663,7 @@ class Handler(BaseHTTPRequestHandler):
                     if action not in ("goto", "back", "forward", "reload"):
                         raise BadRequest(f"不支援的導覽動作：{action}")
                     url = require(data, "url") if action == "goto" else ""
+                    validate_url(url)
                 tab = resolve_tab(inst, data.get("tab", ""))
                 if parts[3] == "input":
                     cdp.dispatch_input(inst["debug_port"], tab, events)
@@ -588,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
                     browser = data.get("browser") or "chrome"
                     if browser not in BROWSERS:
                         return self._json({"error": f"不支援的瀏覽器：{browser}"}, 400)
+                    validate_extra_args(data.get("extra_args", ""))
+                    validate_url(data.get("start_url", ""), "start_url")
                     inst = {
                         "id": uuid.uuid4().hex[:8],
                         "browser": browser,
@@ -627,6 +718,10 @@ class Handler(BaseHTTPRequestHandler):
                         stop_instance(inst)
                         start_instance(inst)
                     elif action == "update":
+                        if "extra_args" in data:
+                            validate_extra_args(data.get("extra_args", ""))
+                        if "start_url" in data:
+                            validate_url(data.get("start_url", ""), "start_url")
                         for k in ("name", "start_url", "proxy", "window_size", "headless", "extra_args", "note"):
                             if k in data:
                                 inst[k] = data[k]
@@ -654,6 +749,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # DELETE
     def do_DELETE(self):
+        if not self._guard():
+            return
         parts = self._parts()
         if len(parts) == 3 and parts[:2] == ["api", "instances"]:
             with LOCK:
@@ -672,7 +769,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    secure_data_dirs()
+    if HOST not in LOOPBACK_HOSTS:
+        print(f"⚠️ HOST={HOST} 不是本機位址：本系統沒有認證，區網內任何人都能操作你的已登入瀏覽器！", flush=True)
     for b in available_browsers():
         print(f"  {'✓' if b['path'] else '✗'} {b['label']:<16} {b['path'] or '(未安裝)'}")
     print(f"管理介面：http://{HOST}:{PORT}", flush=True)
