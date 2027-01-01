@@ -7,7 +7,7 @@
 
 | 項目 | 說明 |
 |------|------|
-| Base URL | `http://127.0.0.1:8765`（可用環境變數 `HOST`、`PORT` 調整） |
+| Base URL | `http://127.0.0.1:18790`（可用環境變數 `HOST`、`PORT` 調整） |
 | 風格 | RESTful 風格的 JSON API，另有圖片（JPEG）與串流（MJPEG）端點 |
 | 認證 | **無**。僅供本機使用，請勿對外開放（見 SRS 第 4 節） |
 | Request 格式 | `Content-Type: application/json`（UTF-8）；body 可省略 |

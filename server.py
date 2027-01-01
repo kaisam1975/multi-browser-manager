@@ -5,7 +5,7 @@
 Chromium 系列會開啟 --remote-debugging-port，管理介面透過 DevTools Protocol（cdp.py）
 取得即時縮圖／畫面串流並轉送滑鼠鍵盤，所以可用「嵌入模式」在背景執行、畫面直接顯示在 UI 格子裡。
 
-執行：python3 server.py   然後開啟 http://127.0.0.1:8765
+執行：python3 server.py   然後開啟 http://127.0.0.1:18790
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ DB_FILE = DATA_DIR / "instances.json"
 STATIC_DIR = BASE_DIR / "static"
 
 HOST = os.environ.get("HOST", "127.0.0.1")
-PORT = int(os.environ.get("PORT", "8765"))
+PORT = int(os.environ.get("PORT", "18790"))
 DEBUG_PORT_BASE = 9300
 
 LOCK = threading.RLock()
