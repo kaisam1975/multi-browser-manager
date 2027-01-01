@@ -102,4 +102,4 @@ python3 server.py
 
 ## 授權
 
-TBD（尚未指定授權條款）
+[MIT](LICENSE)
